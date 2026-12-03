@@ -1,0 +1,4 @@
+# Allow the Nano desktop one-click launchers to control ONLY this service.
+# Installed at /etc/sudoers.d/slam-pipeline (mode 0440), validated with visudo -cf.
+# No password prompt -> double-click on the desktop really is one click.
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start slam-pipeline.service, /usr/bin/systemctl stop slam-pipeline.service, /usr/bin/systemctl restart slam-pipeline.service, /usr/bin/systemctl enable slam-pipeline.service, /usr/bin/systemctl disable slam-pipeline.service

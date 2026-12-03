@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=关闭雷达链路
+Comment=停止整条链路（Livox / FAST-LIO / XRCE-Agent / bridge），不影响开机自启设置
+Exec=gnome-terminal --title=LinkStop -- bash /home/jetson/slam_autostart/desktop_ctl.sh stop
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

@@ -1,0 +1,15 @@
+[Unit]
+Description=Lock Jetson clocks at maximum (FAST-LIO drops below 1 Hz without it)
+# 2026-11-20 台架实测：schedutil 动态调频(1.1~1.4GHz)时 FAST-LIO 处理一帧需 ~1.2s，
+# /Odometry 掉到 0.8Hz、时间戳滞后 1.3s，位姿过不了 bridge 的 250ms 门限。
+# jetson_clocks 锁到 1.728GHz 后恢复 10Hz / age 27ms。该设置重启后失效，故做开机自启。
+After=nvpmodel.service
+Wants=nvpmodel.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/jetson_clocks
+RemainAfterExit=yes
+
+[Install]
+WantedBy=multi-user.target

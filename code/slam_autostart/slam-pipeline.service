@@ -1,0 +1,36 @@
+[Unit]
+Description=Radar/PX4 timestamp-aligned SLAM pipeline (bench only, EKF EV fusion stays OFF)
+Documentation=file:/home/jetson/slam_autostart/slam_pipeline.sh
+After=network-online.target jetson-clocks.service
+Wants=network-online.target jetson-clocks.service
+Requires=jetson-clocks.service
+# 2026-11-23: 原为 0(无限重启), 开机首启失败时会 20s 一次无限循环刷屏。
+# 改为 10 分钟内最多 6 次, 仍失败则停在 failed 等人工介入, 避免打满 CPU/日志。
+StartLimitIntervalSec=600
+StartLimitBurst=6
+
+[Service]
+Type=simple
+User=jetson
+Group=jetson
+WorkingDirectory=/home/jetson/slam_autostart
+Environment=HOME=/home/jetson
+Environment=USER=jetson
+Environment=ROS_DOMAIN_ID=99
+Environment=BOOT_VERIFY=1
+# "+" 前缀 = 以 root 执行, 绕过 sudo 密码; 每次 start/restart 都重新锁频,
+# 防止运行时 CPU 被改回 schedutil 动态调频导致 FAST-LIO 掉到 <1Hz。
+ExecStartPre=+/usr/bin/jetson_clocks
+ExecStart=/bin/bash /home/jetson/slam_autostart/slam_pipeline.sh
+Restart=on-failure
+RestartSec=20
+KillMode=control-group
+KillSignal=SIGTERM
+TimeoutStopSec=25
+TimeoutStartSec=0
+StandardOutput=journal
+StandardError=journal
+SyslogIdentifier=slam-pipeline
+
+[Install]
+WantedBy=multi-user.target

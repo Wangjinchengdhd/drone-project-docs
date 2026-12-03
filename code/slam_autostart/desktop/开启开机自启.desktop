@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=开启开机自启
+Comment=恢复每次开机自动启动链路（systemctl enable）
+Exec=gnome-terminal --title=LinkEnable -- bash /home/jetson/slam_autostart/desktop_ctl.sh enable
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

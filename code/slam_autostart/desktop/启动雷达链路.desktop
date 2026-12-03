@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=启动雷达链路
+Comment=一键启动 雷达-飞控 时间戳对齐链路（bench 模式，EKF 融合保持关闭）
+Exec=gnome-terminal --title=LinkStart -- bash /home/jetson/slam_autostart/desktop_ctl.sh start
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

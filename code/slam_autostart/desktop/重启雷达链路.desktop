@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=重启雷达链路
+Comment=重建整条链路并重新跑时间戳对齐自检（链路异常时用这个）
+Exec=gnome-terminal --title=LinkRestart -- bash /home/jetson/slam_autostart/desktop_ctl.sh restart
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=关闭开机自启
+Comment=取消每次开机自动启动（systemctl disable），脚本保留、随时可开回来
+Exec=gnome-terminal --title=LinkDisable -- bash /home/jetson/slam_autostart/desktop_ctl.sh disable
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

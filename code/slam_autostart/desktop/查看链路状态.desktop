@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=查看链路状态
+Comment=查看服务状态、时间戳自检结果、bridge 推流计数与进程
+Exec=gnome-terminal --title=LinkStatus -- bash /home/jetson/slam_autostart/desktop_ctl.sh status
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true
