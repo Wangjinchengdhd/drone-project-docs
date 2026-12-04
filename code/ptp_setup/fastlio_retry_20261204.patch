@@ -1,0 +1,226 @@
+--- a/code/ptp_setup/slam_pipeline_stable.sh
++++ b/code/ptp_setup/slam_pipeline_stable.sh
+@@ -22,6 +22,7 @@
+ #  5) 带运行时健康监控: 11-23 实测链路长时间运行后会退化到
+ #     /Odometry 0.77Hz / age 1.25s (CPU 已锁频仍会发生)。
+ #     连续 3 次不健康即主动退出, 由 systemd Restart 重建整条链路。
++#     2026-12-04 起: 启动期的频率不达标优先走「只重启 FAST-LIO」局部重试(见 8)。
+ #  6) 2026-11-23 开机首启修复: 整机断电重启后, Livox 刚出数据时两路 stamp
+ #     会整体落后系统时钟约 1.3s。必须静置 LIDAR_SETTLE_SEC 并校验输入时基,
+ #     合格后才允许启动 FAST-LIO; 否则 /Odometry 带同样滞后被 bridge 全拒。
+@@ -32,6 +33,20 @@
+ #     自检录包 12s->8s; 各环节固定 sleep 压缩、/fmu 改 2s 轮询。
+ #     FAST-LIO 偶发重启后退化(0.7Hz, 机制未明)由 post_check 三连测 +
+ #     systemd 整链重建自愈(RestartSec=20 冷却)。
++#     注: 该提速实验已于 2026-12-03 回滚, 本脚本为回滚后的稳定基线, 不再压缩等待;
++#     上述「整链重建自愈」已由第 8 条的局部重试策略取代。
++#  8) 2026-12-04 方案二: FAST-LIO 局部重试启动策略。
++#     12-04 整机断电冷启动时 post_check 连续 3 次测到 /Odometry 不达标
++#     (fastlio.log 留有 "[WARN] No point, skip this scan!"), 触发 die 后
++#     systemd 整链重建(RestartSec=20 + 重做 Livox 收敛 30~45s), 两轮耗 425s;
++#     但每轮开机自检 RESULT=PASS, 时基/录包/offset 全无问题 —— 故障只在
++#     FAST-LIO 初始化阶段的点云流接收, 与 PTP/驱动/时基无关。
++#     故把频率三连测前移到「bridge 启动之前」, 失败只重启 fastlio_mapping
++#     (Livox 驱动、已收敛点云会话、agent、自检、bridge 顺序全部不动),
++#     最多 FASTLIO_RETRY_MAX 次, 仍失败才交回 systemd。
++#     铁律: 不压缩任何现有等待(12-03 已证明压缩等待破坏 FAST-LIO 稳定窗口),
++#     不放宽任何门限(offset=0 / age / hz / EKF2_EV_CTRL=0 / bench)。
++#     回退: FASTLIO_STRATEGY=legacy 完整恢复原基线(含 post_check 频率 die)。
+ # =============================================================================
+ 
+ ROS_SETUP=/opt/ros/humble/setup.bash
+@@ -81,6 +96,18 @@
+ LIDAR_SETTLE_SEC=${LIDAR_SETTLE_SEC:-2}
+ MAX_INPUT_AGE_MS=${MAX_INPUT_AGE_MS:-800}
+ LIDAR_RETRY_MAX=${LIDAR_RETRY_MAX:-3}
++# -----------------------------------------------------------------------------
++# 2026-12-04 方案二: FAST-LIO 局部重试参数(全部环境变量可覆盖, 便于不重部署即调)
++# -----------------------------------------------------------------------------
++FASTLIO_STRATEGY=${FASTLIO_STRATEGY:-retry}             # retry | legacy(回退基线)
++FASTLIO_RETRY_MAX=${FASTLIO_RETRY_MAX:-3}
++FASTLIO_RETRY_GAP_SEC=${FASTLIO_RETRY_GAP_SEC:-2}
++FASTLIO_FIRST_FRAME_SEC=${FASTLIO_FIRST_FRAME_SEC:-20}  # 首帧等待上限, 避免 90s*3
++FASTLIO_WARMUP_SEC=${FASTLIO_WARMUP_SEC:-4}
++FASTLIO_PROBE_SEC=${FASTLIO_PROBE_SEC:-8}
++FASTLIO_STABLE_FRAMES=${FASTLIO_STABLE_FRAMES:-3}
++FASTLIO_STABLE_GAP_SEC=${FASTLIO_STABLE_GAP_SEC:-1}
++FASTLIO_PC_MAX_ROUNDS=${FASTLIO_PC_MAX_ROUNDS:-6}       # 点云流确认最多探测轮数(每轮探针 <=6s)
+ # 自检录包曾卡住 20 分钟(584 帧 / OFFSET=NA)导致 bridge 晚起, 必须有硬超时
+ BOOT_VERIFY_TIMEOUT=${BOOT_VERIFY_TIMEOUT:-90}
+ 
+@@ -284,10 +311,18 @@
+ }
+ 
+ wait_topic() {
+-  local topic=$1 label=$2 max=${3:-$WAIT_TOPIC_SEC} i=0
++  local topic=$1 label=$2 max=${3:-$WAIT_TOPIC_SEC} i=0 out
+   log "  等待 $label ($topic) 出数据, 最多 ${max}s"
+   while (( i < max )); do
+-    if timeout 5 ros2 topic echo "$topic" --once 2>/dev/null | head -c 64 | grep -q .; then
++    # 2026-12-04 修正已知假阳性: 旧判据 `head -c 64 | grep -q .` 会把
++    # ROS2 CLI 的一行告警文本(如 "[WARN] ..." / "WARNING: ...")误判为
++    # 「话题已出数据」。ros2 topic echo --once 的正常输出是多行 YAML 字段;
++    # 这里要求滤掉告警行后仍至少有一行 "字段名:" 且总非空行数 >= 2。
++    out=$(timeout 5 ros2 topic echo "$topic" --once 2>/dev/null | head -c 4096) || true
++    if printf '%s\n' "$out" \
++         | grep -vE '^[[:space:]]*(\[|WARNING|WARN|ERROR|Could not|Failed|Traceback)' \
++         | grep -qE '^[[:space:]]*[A-Za-z_][A-Za-z0-9_]*[[:space:]]*:' \
++       && [[ "$(printf '%s\n' "$out" | grep -cE '[^[:space:]]')" -ge 2 ]]; then
+       log "  OK   $label 已出数据 (等待 ${i}s)"; return 0
+     fi
+     sleep 2; i=$((i+2))
+@@ -388,6 +423,101 @@
+   return 1
+ }
+ 
++# -----------------------------------------------------------------------------
++# 2026-12-04 方案二: FAST-LIO 局部重启 / 点云流确认 / 带重试启动
++# 只改「2/4 FAST-LIO」这一步: bridge 在 4/4 才启动, 所以此时 /Odometry
++# 短暂不发布不会造成 odom_bridge 的 latched=True 永久静默。
++# -----------------------------------------------------------------------------
++
++# 只停 fastlio_mapping(沿用 is_pipeline_proc 中 FAST-LIO 两类 cmdline 口径)。
++# 不动 livox / agent / bridge, 也不杀脚本自身与运维检查命令。
++stop_fastlio_only() {
++  local sig=$1 p c self=$$ par=$PPID
++  for p in $(pgrep -u jetson 2>/dev/null || true); do
++    [[ "$p" == "$self" || "$p" == "$par" ]] && continue
++    [[ -r "/proc/$p/cmdline" ]] || continue
++    c=$(tr '\0' ' ' < "/proc/$p/cmdline" 2>/dev/null || true)
++    [[ -z "$c" ]] && continue
++    case "$c" in
++      *slam_pipeline.sh*|*slam_status.sh*|*slam_boot_verify.sh*|\
++      *'bash -c'*|*sshd*|*grep*|*pgrep*|*journalctl*|*systemctl*) continue ;;
++    esac
++    case "$c" in
++      *'ros2 run fast_lio fastlio_mapping'*|\
++      *'/fast_lio/lib/fast_lio/fastlio_mapping'*)
++        kill -s "$sig" "$p" 2>/dev/null || true ;;
++    esac
++  done
++  rm -f "$RUN/fastlio.pid"
++  # 与 stop_all 同源: 只删 60s 未更新的死 fastrtps 段, 避免误删活动段。
++  find /dev/shm -maxdepth 1 -name 'fastrtps_*' -mmin +1 -delete 2>/dev/null || true
++}
++
++# 在 spawn FAST-LIO 前确认点云流「持续」可用。不用 topic hz(CustomMsg 大消息
++# CLI 欠采样, 见 2026-11-24 教训), 改用 publisher 存在 + 连续
++# FASTLIO_STABLE_FRAMES 次 age 探针都拿到有效 LIDAR_AGE_MS(非 NA/空)且
++# <= MAX_INPUT_AGE_MS。若 Livox 侧真的断流, 这里会失败并把控制权交回整链重建。
++# 注意: age 探针内部最长阻塞 6s, 因此用「轮数」而非名义秒数做上限,
++# 否则按秒计时会把实际等待放大十几倍。
++wait_pointcloud_stable() {
++  local round stable=0 pub la probe
++  for (( round=1; round<=FASTLIO_PC_MAX_ROUNDS; round++ )); do
++    pub=$(timeout 6 ros2 topic info /livox/lidar 2>/dev/null \
++          | grep -oE 'Publisher count: [0-9]+' | tail -1 | awk '{print $3}')
++    [[ -n "$pub" ]] || pub=0
++    probe=$(lidar_age_ms)
++    la=$(parse_age "$probe" LIDAR_AGE_MS)
++    if (( pub >= 1 )) && [[ -n "$la" ]] && hz_ok "$MAX_INPUT_AGE_MS" "$la"; then
++      stable=$((stable+1))
++      log "  点云流确认 [$stable/$FASTLIO_STABLE_FRAMES, 轮 $round/$FASTLIO_PC_MAX_ROUNDS]: publisher=$pub LIDAR_AGE_MS=${la}ms"
++      if (( stable >= FASTLIO_STABLE_FRAMES )); then return 0; fi
++    else
++      stable=0
++      log "  点云流未确认 (轮 $round/$FASTLIO_PC_MAX_ROUNDS): publisher=${pub:-0} LIDAR_AGE_MS=${la:-NA}"
++    fi
++    sleep "$FASTLIO_STABLE_GAP_SEC"
++  done
++  warn "点云流在 ${FASTLIO_PC_MAX_ROUNDS} 轮内未连续 ${FASTLIO_STABLE_FRAMES} 次确认, 交回整链重建"
++  return 1
++}
++
++# 核心: 在 bridge 启动前完成 /Odometry 频率确认, 失败只局部重启 FAST-LIO。
++# 最多 FASTLIO_RETRY_MAX 轮; 全失败返回 1, 由调用方 die 交回 systemd。
++start_fastlio_with_retry() {
++  local attempt v
++  for (( attempt=1; attempt<=FASTLIO_RETRY_MAX; attempt++ )); do
++    if (( attempt > 1 )); then
++      warn "第 $((attempt-1)) 次 FAST-LIO 未稳定, 只局部重启 fastlio_mapping (Livox/agent/bridge 不动)"
++      stop_fastlio_only TERM
++      sleep "$FASTLIO_RETRY_GAP_SEC"
++      stop_fastlio_only KILL
++      sleep "$FASTLIO_RETRY_GAP_SEC"
++    fi
++
++    # 每轮 spawn 前重新确认点云流仍在, 防止 Livox 侧断流被误放行
++    wait_pointcloud_stable || return 1
++
++    log "  [${attempt}/${FASTLIO_RETRY_MAX}] spawn fastlio (drone_ws, offset=0 固化)"
++    spawn fastlio ros2 run fast_lio fastlio_mapping --ros-args --params-file "$FASTLIO_YAML"
++
++    if ! wait_topic /Odometry "位姿输出" "$FASTLIO_FIRST_FRAME_SEC"; then
++      warn "  [${attempt}/${FASTLIO_RETRY_MAX}] FAST-LIO 在 ${FASTLIO_FIRST_FRAME_SEC}s 内未输出 /Odometry"
++      continue
++    fi
++    sleep "$FASTLIO_WARMUP_SEC"
++
++    v=$(topic_hz /Odometry "$FASTLIO_PROBE_SEC")
++    [[ -n "$v" ]] || v=0
++    log "  [${attempt}/${FASTLIO_RETRY_MAX}] /Odometry = ${v} Hz (门限 >= ${MIN_ODOM_HZ})"
++    if hz_ok "$v" "$MIN_ODOM_HZ"; then
++      log "  OK   FAST-LIO 已稳定输出, 继续后续 agent / 自检 / bridge"
++      return 0
++    fi
++    warn "  [${attempt}/${FASTLIO_RETRY_MAX}] /Odometry ${v} Hz 不达标, 进入下一轮局部重试"
++  done
++  return 1
++}
++
+ # 自检录包超时后清理残留 recorder, 避免它继续抢 CPU/IO 拖垮 FAST-LIO
+ kill_boot_record_only() {
+   local p c
+@@ -430,9 +560,15 @@
+     || die "Livox 输入时基在 ${LIDAR_RETRY_MAX} 次局部重启后仍不合格, 重建整条链路"
+ 
+   log "=== 2/4 FAST-LIO (drone_ws, offset=0 固化) ==="
+-  spawn fastlio ros2 run fast_lio fastlio_mapping --ros-args --params-file "$FASTLIO_YAML"
+-  wait_topic /Odometry "位姿输出" "$WAIT_TOPIC_SEC" || die "FAST-LIO 未输出 /Odometry"
+-  sleep 3
++  if [[ "$FASTLIO_STRATEGY" == "legacy" ]]; then
++    # 回退基线: 原始 spawn -> 等首帧(90s) -> sleep 3, 不做局部重试
++    spawn fastlio ros2 run fast_lio fastlio_mapping --ros-args --params-file "$FASTLIO_YAML"
++    wait_topic /Odometry "位姿输出" "$WAIT_TOPIC_SEC" || die "FAST-LIO 未输出 /Odometry"
++    sleep 3
++  else
++    start_fastlio_with_retry \
++      || die "FAST-LIO ${FASTLIO_RETRY_MAX} 次局部重试后仍未稳定, 交回 systemd 重建整条链路"
++  fi
+ 
+   log "=== 3/4 MicroXRCEAgent (serial $UART 921600) ==="
+   spawn agent "$AGENT" serial --dev "$UART" -b 921600
+@@ -466,14 +602,27 @@
+   local hz age best_hz="" best_age="" i v
+   # 2026-11-24 提速: 预热 8s->4s, 单次测频 10s->8s(重试 3 次兜底不变)
+   sleep 4
+-  for i in 1 2 3; do
++  if [[ "$FASTLIO_STRATEGY" == "legacy" ]]; then
++    # 原基线: 频率三连测不达标即 die, 由 systemd 整链重建(回退验证用)
++    for i in 1 2 3; do
++      v=$(topic_hz /Odometry 8)
++      [[ -n "$v" ]] || v=0
++      log "  [${i}/3] /Odometry = ${v} Hz (门限 >= ${MIN_ODOM_HZ})"
++      if hz_ok "$v" "$MIN_ODOM_HZ"; then best_hz=$v; break; fi
++      sleep 5
++    done
++    [[ -n "$best_hz" ]] || die "连续 3 次 /Odometry 频率不达标, 重建链路"
++  else
++    # 方案二: 频率三连测已在 start_fastlio_with_retry 内、bridge 启动之前完成。
++    # 此处只记录一次, 不再因频率 die —— 否则自检录包后的瞬态低帧率会在
++    # bridge 已启动后再次触发整链重建(正是 12-04 两次 FATAL 的形态)。
+     v=$(topic_hz /Odometry 8)
+     [[ -n "$v" ]] || v=0
+-    log "  [${i}/3] /Odometry = ${v} Hz (门限 >= ${MIN_ODOM_HZ})"
+-    if hz_ok "$v" "$MIN_ODOM_HZ"; then best_hz=$v; break; fi
+-    sleep 5
+-  done
+-  [[ -n "$best_hz" ]] || die "连续 3 次 /Odometry 频率不达标, 重建链路"
++    best_hz=$v
++    log "  /Odometry = ${v} Hz (门限 >= ${MIN_ODOM_HZ}; 仅记录, 由 monitor 兜底)"
++    hz_ok "$v" "$MIN_ODOM_HZ" \
++      || warn "启动后瞬态低帧率 ${v} Hz, 不重建整链; 交给运行时 monitor 观察"
++  fi
+ 
+   for i in 1 2 3; do
+     v=$(odom_age_ms)

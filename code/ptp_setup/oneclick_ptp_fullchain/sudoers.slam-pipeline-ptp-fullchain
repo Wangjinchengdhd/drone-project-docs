@@ -1,0 +1,49 @@
+# =============================================================================
+# Allow the Nano desktop one-click launchers to control the WHOLE hardware-PTP
+# timestamp-alignment chain (5 services), password-free (NOPASSWD).
+# Install at /etc/sudoers.d/slam-pipeline (mode 0440, root:root); validate with:
+#   visudo -cf /etc/sudoers.d/slam-pipeline
+#
+# 2026-12-04: extended from single service (slam-pipeline.service only) to the
+# full chain. Exact commands ONLY (no wildcards). Each invocation carries
+# exactly ONE unit, so it matches the whitelist literally.
+# One rule per line on purpose: no backslash continuations, no multi-space.
+#
+# Permission IS the guard rail:
+#   - RUNTIME services (slam-pipeline / ptp4l-gm / phc2sys-gm): 5 actions.
+#   - PERSIST oneshot (jetson-clocks / ntp-once): start/enable/disable ONLY.
+#     stop / restart are DELIBERATELY NOT GRANTED, so ntp_once.sh can never be
+#     re-triggered from a desktop button (wall-clock step -> FAST-LIO
+#     position_jump, see docs/46). The controller never stops them anyway.
+# =============================================================================
+
+# --- RUNTIME: slam-pipeline (main link) ---
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start slam-pipeline.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl stop slam-pipeline.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl restart slam-pipeline.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl enable slam-pipeline.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl disable slam-pipeline.service
+
+# --- RUNTIME: ptp4l-gm (gPTP grandmaster on enP1p1s0) ---
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start ptp4l-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl stop ptp4l-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl restart ptp4l-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl enable ptp4l-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl disable ptp4l-gm.service
+
+# --- RUNTIME: phc2sys-gm (CLOCK_REALTIME <-> /dev/ptp0) ---
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start phc2sys-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl stop phc2sys-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl restart phc2sys-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl enable phc2sys-gm.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl disable phc2sys-gm.service
+
+# --- PERSIST oneshot: jetson-clocks (CPU lock), start only if inactive ---
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start jetson-clocks.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl enable jetson-clocks.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl disable jetson-clocks.service
+
+# --- PERSIST oneshot: ntp-once (boot NTP sync + freeze), NO stop/restart ---
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl start ntp-once.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl enable ntp-once.service
+jetson ALL=(root) NOPASSWD: /usr/bin/systemctl disable ntp-once.service

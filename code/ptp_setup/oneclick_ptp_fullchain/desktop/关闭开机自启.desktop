@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=关闭开机自启
+Comment=取消硬件PTP整链 5 个服务开机自动启动 (systemctl disable 全部)；脚本保留、随时可开回来。关闭后固化断言的 enabled 项预期 FAIL
+Exec=gnome-terminal --title=PtpDisable -- bash /home/jetson/slam_autostart/desktop_ctl.sh disable
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

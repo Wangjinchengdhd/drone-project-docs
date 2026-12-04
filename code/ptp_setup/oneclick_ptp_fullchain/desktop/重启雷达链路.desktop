@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=重启雷达链路
+Comment=重建硬件PTP整链并等待 READY：逆序停运行期服务 -> 正序起 -> 时间戳对齐自检；PTP主钟重启后雷达需重新入域，约 2-4 分钟
+Exec=gnome-terminal --title=PtpRestart -- bash /home/jetson/slam_autostart/desktop_ctl.sh restart
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=开启开机自启
+Comment=恢复硬件PTP整链 5 个服务开机自动启动 (systemctl enable 全部)；与 assert_boot_ready.sh 的固化判据一致
+Exec=gnome-terminal --title=PtpEnable -- bash /home/jetson/slam_autostart/desktop_ctl.sh enable
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

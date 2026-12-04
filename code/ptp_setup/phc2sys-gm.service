@@ -1,0 +1,16 @@
+[Unit]
+Description=Sync system clock to I226 PHC (phc2sys)
+After=ptp4l-gm.service
+Wants=ptp4l-gm.service
+
+[Service]
+# 必须带 -O（或 -w），否则 exit 255 "time offset must be specified"。
+# GM 模式下用 -O 0，不能用 -w（-w 会永久 Waiting for ptp4l）。
+# -s CLOCK_REALTIME -c /dev/ptp0：把系统钟校准到硬件 PHC。
+ExecStart=/usr/sbin/phc2sys -s CLOCK_REALTIME -c /dev/ptp0 -m -O 0
+Type=simple
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target

@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=关闭雷达链路
+Comment=逆序停止硬件PTP整链运行期服务 (slam-pipeline -> phc2sys-gm -> ptp4l-gm)；锁频/一次对时持久前提保持不动；不影响开机自启设置
+Exec=gnome-terminal --title=PtpStop -- bash /home/jetson/slam_autostart/desktop_ctl.sh stop
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

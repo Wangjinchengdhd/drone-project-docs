@@ -34,7 +34,7 @@ git reset --mixed origin/main
 :SYNC
 echo [3/4] Committing local changes...
 git add -A
-git commit -m "docs: sync update" >nul 2>&1
+git commit -m "sync update" >nul 2>&1
 if errorlevel 1 echo     (no changes to commit)
 
 echo [4/4] Pushing to GitHub...

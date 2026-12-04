@@ -1,0 +1,10 @@
+[Desktop Entry]
+Version=1.0
+Type=Application
+Name=查看链路状态
+Comment=查看硬件PTP整链5个服务的 enabled/active、GM主钟与PHC驯服、主链路状态、时间戳对齐自检、固化断言与进程
+Exec=gnome-terminal --title=PtpStatus -- bash /home/jetson/slam_autostart/desktop_ctl.sh status
+Icon=utilities-terminal
+Terminal=false
+Categories=Utility;
+StartupNotify=true

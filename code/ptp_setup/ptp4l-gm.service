@@ -1,0 +1,13 @@
+[Unit]
+Description=PTP Grandmaster (ptp4l) on enP1p1s0 for Livox MID360
+After=network-online.target systemd-modules-load.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/sbin/ptp4l -i enP1p1s0 -f /etc/linuxptp/ptp4l-gm.conf -m
+Restart=always
+RestartSec=2
+
+[Install]
+WantedBy=multi-user.target
